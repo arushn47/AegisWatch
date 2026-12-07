@@ -14,10 +14,20 @@ import { ProfileModal } from '../components/ProfileModal';
 import { AuthModal } from '../components/AuthModal';
 import { PwaStatusWidget } from '../components/PwaStatusWidget';
 import { NotificationCenterModal } from '../components/NotificationCenterModal';
+import { SafetyCirclesModal } from '../components/SafetyCirclesModal';
+import { SosBeaconModal } from '../components/SosBeaconModal';
+import { ReadinessModal } from '../components/ReadinessModal';
 import { EmergencyDisclaimer } from '../components/EmergencyDisclaimer';
 import { createClient } from '../lib/supabase';
 const supabase = createClient();
 import { ensureUserProfile } from '../lib/preferences';
+import { fetchMyCircles, subscribeToCircleMembers } from '../lib/safetyCircles';
+import { fetchSosBeacons, subscribeToSosBeacons, type SosBeacon } from '../lib/sosBeacons';
+import {
+  BASE_GOBAG_ITEMS,
+  computeReadinessScore,
+  loadLocalReadiness,
+} from '../lib/readiness';
 import { RelayStatusFooter } from '../components/RelayStatusFooter';
 import {
   showLocalNotification,
@@ -128,7 +138,17 @@ export default function DashboardPage() {
   const unreadCount = incidents.filter(inc => new Date(inc.timestamp).getTime() > lastReadTime).length;
   const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+  const [showCirclesModal, setShowCirclesModal] = useState<boolean>(false);
+  const [showSosModal, setShowSosModal] = useState<boolean>(false);
+  const [showReadinessModal, setShowReadinessModal] = useState<boolean>(false);
   const [user, setUser] = useState<any | null>(null);
+
+  // Review 3 live states
+  const [sosBeacons, setSosBeacons] = useState<SosBeacon[]>([]);
+  const [circleAlertCount, setCircleAlertCount] = useState<number>(0);
+  const [readinessScore, setReadinessScore] = useState<number | null>(null);
+  const [focusCoords, setFocusCoords] = useState<{ lat: number; lng: number; ts: number } | null>(null);
+  const [offlineCachedAt, setOfflineCachedAt] = useState<string | null>(null);
 
   // Database-backed notification centre (populated by the SQL trigger)
   const [dbNotifications, setDbNotifications] = useState<NotificationRow[]>([]);
@@ -181,6 +201,54 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
       if (unsubscribe) unsubscribe();
+    };
+  }, [userId]);
+
+  // Review 3: Compute initial local readiness badge & sync SOS / Safety Circle Realtime counts
+  useEffect(() => {
+    const local = loadLocalReadiness();
+    const initialItems = BASE_GOBAG_ITEMS.map((item) => ({
+      ...item,
+      is_packed: Boolean(local.packedMap[item.item_key]),
+    }));
+    setReadinessScore(computeReadinessScore(initialItems, local.profile));
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setSosBeacons([]);
+      setCircleAlertCount(0);
+      return;
+    }
+
+    let cancelled = false;
+
+    const refreshReview3 = async () => {
+      const [sosRes, circlesRes] = await Promise.all([
+        fetchSosBeacons(supabase),
+        fetchMyCircles(supabase, userId),
+      ]);
+      if (cancelled) return;
+      if (sosRes.schemaReady) setSosBeacons(sosRes.beacons);
+      if (circlesRes.schemaReady) {
+        const helpUsers = new Set<string>();
+        Object.values(circlesRes.membersByCircle).forEach((list) =>
+          list.forEach((m) => {
+            if (m.status === 'NEED_HELP') helpUsers.add(m.user_id);
+          })
+        );
+        setCircleAlertCount(helpUsers.size);
+      }
+    };
+
+    void refreshReview3();
+    const unsubSos = subscribeToSosBeacons(supabase, () => void refreshReview3());
+    const unsubCircles = subscribeToCircleMembers(supabase, () => void refreshReview3());
+
+    return () => {
+      cancelled = true;
+      unsubSos();
+      unsubCircles();
     };
   }, [userId]);
 
@@ -314,7 +382,32 @@ export default function DashboardPage() {
       try {
         const data = await fetchAllDisasters();
         if (isMounted) {
-          setIncidents(data);
+          if (data.length > 0) {
+            setIncidents(data);
+            setOfflineCachedAt(null);
+            try {
+              localStorage.setItem(
+                'aegis_cached_incidents_v1',
+                JSON.stringify({ savedAt: new Date().toISOString(), data: data.slice(0, 150) })
+              );
+            } catch {
+              /* ignore quota */
+            }
+          } else {
+            // Try offline cache if live feeds returned empty
+            try {
+              const raw = localStorage.getItem('aegis_cached_incidents_v1');
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                  setIncidents(parsed.data);
+                  setOfflineCachedAt(parsed.savedAt || null);
+                }
+              }
+            } catch {
+              /* noop */
+            }
+          }
           setIsLoading(false);
 
           // First-ever visit: treat the current feed as the read baseline so the
@@ -341,7 +434,21 @@ export default function DashboardPage() {
         }
       } catch (err) {
         console.error('Failed to load disaster telemetry:', err);
-        if (isMounted) setIsLoading(false);
+        if (isMounted) {
+          try {
+            const raw = localStorage.getItem('aegis_cached_incidents_v1');
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed?.data) && parsed.data.length > 0) {
+                setIncidents(parsed.data);
+                setOfflineCachedAt(parsed.savedAt || new Date().toISOString());
+              }
+            }
+          } catch {
+            /* noop */
+          }
+          setIsLoading(false);
+        }
       }
     };
 
@@ -449,6 +556,9 @@ export default function DashboardPage() {
       showProfileModal ||
       showAuthModal ||
       showNotificationCentre ||
+      showCirclesModal ||
+      showSosModal ||
+      showReadinessModal ||
       selectedIncident
     ) {
       document.body.style.overflow = 'hidden';
@@ -465,8 +575,16 @@ export default function DashboardPage() {
     showProfileModal,
     showAuthModal,
     showNotificationCentre,
+    showCirclesModal,
+    showSosModal,
+    showReadinessModal,
     selectedIncident,
   ]);
+
+  const activeSosCount = useMemo(
+    () => sosBeacons.filter((b) => b.status !== 'RESOLVED' && b.status !== 'CANCELLED').length,
+    [sosBeacons]
+  );
 
   return (
     <div className="relative min-h-screen bg-surface font-body-md text-on-surface antialiased flex flex-col selection:bg-primary-container selection:text-on-primary-container">
@@ -479,6 +597,8 @@ export default function DashboardPage() {
         onOpenNotifications={handleOpenNotifications}
         onOpenProfile={() => setShowProfileModal(true)}
         onOpenAuth={() => setShowAuthModal(true)}
+        onOpenSos={() => setShowSosModal(true)}
+        activeSosCount={activeSosCount}
         onOpenMenu={() => setShowMobileNav(true)}
         user={user}
       />
@@ -493,6 +613,12 @@ export default function DashboardPage() {
         regionCounts={regionCounts}
         activeView={activeView}
         onSelectView={handleSelectView}
+        onOpenCircles={() => setShowCirclesModal(true)}
+        onOpenSos={() => setShowSosModal(true)}
+        onOpenReadiness={() => setShowReadinessModal(true)}
+        circleAlertCount={circleAlertCount}
+        activeSosCount={activeSosCount}
+        readinessScore={readinessScore}
         mobileOpen={showMobileNav}
         onClose={() => setShowMobileNav(false)}
       />
@@ -500,6 +626,15 @@ export default function DashboardPage() {
       {/* Main Content Area - matching stitch layout with pl-64 */}
       <div className="relative z-10 md:pl-64 flex-1 flex flex-col">
         <main className="relative w-full pt-20 px-4 md:px-grid-margin-desktop py-panel-padding-spacious flex flex-col gap-module-gap max-w-[1600px] mx-auto flex-1">
+          {offlineCachedAt && (
+            <div className="px-3.5 py-2 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-center justify-between gap-2">
+              <span>
+                LOW-BANDWIDTH / OFFLINE CACHE ACTIVE · Displaying last synced telemetry (
+                {new Date(offlineCachedAt).toLocaleTimeString()})
+              </span>
+            </div>
+          )}
+
           {/* Top Filter Bar */}
           <FilterBar activeDomain={activeFilter} activeRegion={regionFocus} />
 
@@ -522,6 +657,9 @@ export default function DashboardPage() {
                   selectedIncident={selectedIncident}
                   onSelectIncident={handleSelectIncident}
                   activeRegion={regionFocus}
+                  sosBeacons={sosBeacons}
+                  onSelectSosBeacon={() => setShowSosModal(true)}
+                  focusCoords={focusCoords}
                 />
                 {/* 4 Clean Metric Summary Cards */}
                 <KPIBanner stats={stats} onFilterType={setActiveFilter} />
@@ -551,6 +689,8 @@ export default function DashboardPage() {
         <IncidentDetailModal
           incident={selectedIncident}
           onClose={() => setSelectedIncident(null)}
+          onOpenCircles={() => setShowCirclesModal(true)}
+          onOpenSos={() => setShowSosModal(true)}
         />
       )}
 
@@ -559,6 +699,8 @@ export default function DashboardPage() {
         <NearbyAlertsModal
           incidents={incidents}
           onClose={() => setShowRiskModal(false)}
+          onOpenCircles={() => setShowCirclesModal(true)}
+          onOpenSos={() => setShowSosModal(true)}
         />
       )}
 
@@ -600,6 +742,41 @@ export default function DashboardPage() {
         />
       )}
 
+      {/* Review 3: Family Safety Circles Modal */}
+      {showCirclesModal && (
+        <SafetyCirclesModal
+          supabase={supabase}
+          user={user}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onClose={() => setShowCirclesModal(false)}
+          onNeedHelpCountChange={setCircleAlertCount}
+        />
+      )}
+
+      {/* Review 3: Two-Way SOS Beacon & Responder Triage Modal */}
+      {showSosModal && (
+        <SosBeaconModal
+          supabase={supabase}
+          user={user}
+          activeRegion={regionFocus}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onClose={() => setShowSosModal(false)}
+          onFocusBeacon={(lat, lng) => setFocusCoords({ lat, lng, ts: Date.now() })}
+          onBeaconsUpdated={setSosBeacons}
+        />
+      )}
+
+      {/* Review 3: Hazard-Driven Readiness Score & Go-Bag Tracker Modal */}
+      {showReadinessModal && (
+        <ReadinessModal
+          supabase={supabase}
+          userId={userId}
+          incidents={incidents}
+          onClose={() => setShowReadinessModal(false)}
+          onScoreChange={setReadinessScore}
+        />
+      )}
+
       {/* Install prompt + browser-alert permission prompt (alerts are account-gated) */}
       <PwaStatusWidget authenticated={Boolean(user)} />
 
@@ -617,6 +794,28 @@ export default function DashboardPage() {
             <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
               {demoToast}
             </p>
+            <div className="flex items-center gap-2 mt-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDemoToast(null);
+                  setShowCirclesModal(true);
+                }}
+                className="px-2.5 py-1 rounded-md bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold cursor-pointer hover:bg-emerald-500/30"
+              >
+                Check-In Safe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDemoToast(null);
+                  setShowSosModal(true);
+                }}
+                className="px-2.5 py-1 rounded-md bg-error/20 border border-error/40 text-error text-[11px] font-semibold cursor-pointer hover:bg-error/30"
+              >
+                Send SOS
+              </button>
+            </div>
           </div>
           <button
             onClick={() => setDemoToast(null)}

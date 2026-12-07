@@ -8,6 +8,8 @@ interface HeaderProps {
   onOpenNotifications: () => void;
   onOpenProfile: () => void;
   onOpenAuth: () => void;
+  onOpenSos?: () => void;
+  activeSosCount?: number;
   onOpenMenu?: () => void;
   user: any | null;
 }
@@ -17,6 +19,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications,
   onOpenProfile,
   onOpenAuth,
+  onOpenSos,
+  activeSosCount = 0,
   onOpenMenu,
   user,
 }) => {
@@ -78,8 +82,24 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Vertical Separator */}
           <div className="hidden md:block w-px h-5 bg-outline-variant/30 mx-0.5" />
 
-          {/* User Controls: Notifications & Profile */}
+          {/* User Controls: SOS Quick Action, Notifications & Profile */}
           <div className="flex items-center gap-2">
+            {onOpenSos && (
+              <button
+                onClick={onOpenSos}
+                type="button"
+                title="Open Two-Way SOS & Responder Triage"
+                className="relative flex items-center gap-1.5 px-2.5 h-9 rounded-xl bg-error/15 hover:bg-error/25 border border-error/45 text-error font-label-mono-sm text-[11px] font-bold tracking-wider transition-all cursor-pointer shadow-sm"
+              >
+                <span className="w-2 h-2 rounded-full bg-error animate-pulse shrink-0" />
+                <span>SOS</span>
+                {activeSosCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-error text-white text-[10px] tabular-nums">
+                    {activeSosCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               onClick={onOpenNotifications}

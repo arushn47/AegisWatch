@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { AlertTriangle, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, ShieldCheck, Users, Radio } from 'lucide-react';
 import type { DisasterEvent } from '../types/disaster';
 import { EmergencyDisclaimer } from './EmergencyDisclaimer';
 
 interface NearbyAlertsModalProps {
   incidents: DisasterEvent[];
   onClose: () => void;
+  onOpenCircles?: () => void;
+  onOpenSos?: () => void;
 }
 
 // Haversine distance in km
@@ -23,7 +25,12 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   return Math.round(R * c);
 }
 
-export const NearbyAlertsModal: React.FC<NearbyAlertsModalProps> = ({ incidents, onClose }) => {
+export const NearbyAlertsModal: React.FC<NearbyAlertsModalProps> = ({
+  incidents,
+  onClose,
+  onOpenCircles,
+  onOpenSos,
+}) => {
   const [userLocation, setUserLocation] = useState<[number, number] | null>(null);
   const [locationError, setLocationError] = useState<string | null>(null);
 
@@ -82,6 +89,37 @@ export const NearbyAlertsModal: React.FC<NearbyAlertsModalProps> = ({ incidents,
         <div className="flex-1 overflow-y-auto space-y-4 pr-2 custom-scrollbar relative z-10">
           {/* Mandatory emergency disclaimer (RULE 1.4) for this risk view */}
           <EmergencyDisclaimer variant="bar" />
+
+          {(onOpenCircles || onOpenSos) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {onOpenCircles && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenCircles();
+                  }}
+                  className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  Check In with Family Circle
+                </button>
+              )}
+              {onOpenSos && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenSos();
+                  }}
+                  className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-error/15 hover:bg-error/25 border border-error/40 text-error text-xs font-semibold cursor-pointer"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  Request Rescue (SOS)
+                </button>
+              )}
+            </div>
+          )}
 
           {!userLocation && !locationError && (
             <div className="flex flex-col items-center justify-center p-8 text-center bg-surface-container-low rounded-lg border border-outline-variant/30">

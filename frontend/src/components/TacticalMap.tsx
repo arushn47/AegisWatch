@@ -7,6 +7,7 @@ import type { DisasterEvent, RegionFocus } from '../types/disaster';
 import { REGION_THEATERS } from '../types/disaster';
 import { normalizeLatitude, normalizeLongitude } from '../lib/geo';
 import { getEventMarkerStyle } from '../lib/hazardClassification';
+import type { SosBeacon } from '../lib/sosBeacons';
 import { MapLegend } from './MapLegend';
 
 interface TacticalMapProps {
@@ -14,6 +15,9 @@ interface TacticalMapProps {
   selectedIncident: DisasterEvent | null;
   onSelectIncident: (incident: DisasterEvent) => void;
   activeRegion?: RegionFocus;
+  sosBeacons?: SosBeacon[];
+  onSelectSosBeacon?: (beacon: SosBeacon) => void;
+  focusCoords?: { lat: number; lng: number; ts: number } | null;
 }
 
 export const TacticalMap: React.FC<TacticalMapProps> = ({
@@ -21,10 +25,14 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   selectedIncident,
   onSelectIncident,
   activeRegion,
+  sosBeacons = [],
+  onSelectSosBeacon,
+  focusCoords,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markersRef = useRef<{ [id: string]: L.Marker }>({});
+  const sosMarkersRef = useRef<{ [id: string]: L.Marker }>({});
   const wrapperRef = useRef<HTMLDivElement>(null);
   const userMarkerRef = useRef<L.Marker | null>(null);
 
@@ -227,6 +235,66 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       map.flyTo(theater.center, theater.zoom, { duration: 1.4 });
     }
   }, [activeRegion]);
+
+  // Render active SOS Beacons on the radar map
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    Object.values(sosMarkersRef.current).forEach((m) => m.remove());
+    sosMarkersRef.current = {};
+
+    sosBeacons
+      .filter((b) => b.status !== 'RESOLVED' && b.status !== 'CANCELLED')
+      .forEach((b) => {
+        const normLat = normalizeLatitude(b.latitude);
+        const normLng = normalizeLongitude(b.longitude);
+        const color = b.status === 'OPEN' ? '#ef4444' : '#f59e0b';
+
+        const html = `
+          <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+            <span class="aegis-sonar-ring" style="width:26px;height:26px;color:${color};"></span>
+            <span style="position:relative;width:14px;height:14px;border-radius:3px;transform:rotate(45deg);background-color:${color};border:2px solid #ffffff;box-shadow:0 0 10px ${color};"></span>
+          </div>
+        `;
+
+        const icon = L.divIcon({
+          className: 'aegis-marker-wrap',
+          html,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        });
+
+        const marker = L.marker([normLat, normLng], {
+          icon,
+          zIndexOffset: 1200,
+        }).addTo(map);
+
+        marker.bindTooltip(
+          `<div style="background:rgba(13,17,23,0.95);border:1px solid ${color};border-radius:6px;padding:6px 8px;">
+            <div style="color:${color};font-family:monospace;font-size:10px;font-weight:700;">SOS BEACON · SCORE ${b.urgency_score}</div>
+            <div style="color:#e6edf3;font-size:11px;font-weight:600;">${b.reporter_name} (${b.headcount} ppl)</div>
+            <div style="color:#9ca3af;font-size:10px;">${b.injury_status} · ${b.status}</div>
+          </div>`,
+          { direction: 'top', offset: [0, -14], opacity: 0.96, className: 'tactical-map-tooltip' }
+        );
+
+        marker.on('click', () => {
+          if (onSelectSosBeacon) onSelectSosBeacon(b);
+        });
+
+        sosMarkersRef.current[b.id] = marker;
+      });
+  }, [sosBeacons, onSelectSosBeacon]);
+
+  // Fly to requested coordinates (e.g., from Responder Triage Queue)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusCoords) return;
+    map.flyTo([normalizeLatitude(focusCoords.lat), normalizeLongitude(focusCoords.lng)], 9, {
+      duration: 1.2,
+    });
+  }, [focusCoords]);
 
   const handleZoomIn = () => {
     mapInstanceRef.current?.zoomIn();

@@ -20,7 +20,7 @@
  * build output and HTML so it can never serve a stale HMR bundle.
  */
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE_STATIC = `aegis-static-${VERSION}`;
 const CACHE_PAGES = `aegis-pages-${VERSION}`;
 

@@ -19,18 +19,25 @@ import {
   Copy,
   Radio,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Users,
+  PhoneCall
 } from 'lucide-react';
 import type { DisasterEvent } from '../types/disaster';
+import { getRegionalHelplines } from '../lib/emergencyDirectory';
 
 interface IncidentDetailModalProps {
   incident: DisasterEvent | null;
   onClose: () => void;
+  onOpenCircles?: () => void;
+  onOpenSos?: () => void;
 }
 
 export const IncidentDetailModal: React.FC<IncidentDetailModalProps> = ({
   incident,
   onClose,
+  onOpenCircles,
+  onOpenSos,
 }) => {
   const [aiExpanded, setAiExpanded] = useState<boolean>(true);
   const [copied, setCopied] = useState<boolean>(false);
@@ -39,6 +46,7 @@ export const IncidentDetailModal: React.FC<IncidentDetailModalProps> = ({
 
   const [lat, lng] = incident.coordinates;
   const isHighSeverity = incident.severity === 'CRITICAL' || incident.severity === 'HIGH';
+  const helplines = getRegionalHelplines(incident.region, incident.countries, incident.isIndiaFocus);
 
   // Format latitude and longitude cleanly without negative east coordinates
   const formatCoord = (coord: number, isLat: boolean): string => {
@@ -423,6 +431,63 @@ export const IncidentDetailModal: React.FC<IncidentDetailModalProps> = ({
                       </li>
                     ))}
                   </ul>
+                )}
+              </div>
+
+              {/* Emergency Helplines & Crisis Actions */}
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-surface-container-low border border-outline-variant/30 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label-mono-sm text-[11px] text-outline uppercase tracking-wider font-semibold flex items-center gap-1.5">
+                    <PhoneCall className="w-3.5 h-3.5 text-primary" />
+                    {helplines.regionLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {helplines.numbers.map((h) => (
+                    <a
+                      key={h.number + h.label}
+                      href={`tel:${h.number}`}
+                      className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-surface-container-lowest hover:bg-surface-container-high border border-outline-variant/30 transition-colors"
+                    >
+                      <span className="text-[11px] text-on-surface-variant truncate pr-1">
+                        {h.label}
+                      </span>
+                      <span className="font-mono text-xs font-bold text-primary shrink-0">
+                        {h.number}
+                      </span>
+                    </a>
+                  ))}
+                </div>
+
+                {(onOpenCircles || onOpenSos) && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {onOpenCircles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenCircles();
+                        }}
+                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold cursor-pointer"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        Check In Safe
+                      </button>
+                    )}
+                    {onOpenSos && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenSos();
+                        }}
+                        className="flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-error/15 hover:bg-error/25 border border-error/40 text-error text-xs font-semibold cursor-pointer"
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        Send SOS
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
 

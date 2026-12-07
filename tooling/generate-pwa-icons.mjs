@@ -180,7 +180,7 @@ function renderIcon(size, contentScale = 1) {
       acc[idx] += r;
       acc[idx + 1] += g;
       acc[idx + 2] += b;
-      acc[idx + 3] += a;
+      acc[idx + 3] += a * 255;
     }
   }
 

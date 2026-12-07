@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Radio } from 'lucide-react';
+import { Radio, Users, ShieldAlert, Backpack } from 'lucide-react';
 import type { DisasterType, RegionFocus } from '../types/disaster';
 import { REGION_THEATERS } from '../types/disaster';
 import type { CategoryCounts } from '../services/disasterService';
@@ -15,6 +15,12 @@ interface SidebarProps {
   regionCounts: Record<string, number>;
   activeView: 'radar' | 'risk';
   onSelectView: (view: 'radar' | 'risk') => void;
+  onOpenCircles?: () => void;
+  onOpenSos?: () => void;
+  onOpenReadiness?: () => void;
+  circleAlertCount?: number;
+  activeSosCount?: number;
+  readinessScore?: number | null;
   /** Mobile slide-over drawer state (ignored on desktop). */
   mobileOpen?: boolean;
   onClose?: () => void;
@@ -32,6 +38,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   regionCounts,
   activeView,
   onSelectView,
+  onOpenCircles,
+  onOpenSos,
+  onOpenReadiness,
+  circleAlertCount = 0,
+  activeSosCount = 0,
+  readinessScore = null,
   mobileOpen = false,
   onClose = () => {},
 }) => {
@@ -175,6 +187,89 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </nav>
       </div>
+
+      {/* Crisis Ops & Preparedness Section */}
+      {(onOpenCircles || onOpenSos || onOpenReadiness) && (
+        <div className="flex flex-col gap-1">
+          <div className="px-2 py-1">
+            <span className="font-label-mono-sm text-label-mono-sm text-outline uppercase tracking-widest font-semibold">
+              Crisis Ops
+            </span>
+          </div>
+          <nav className="flex flex-col gap-1" aria-label="Crisis Operations">
+            {onOpenCircles && (
+              <button
+                onClick={() => {
+                  onOpenCircles();
+                  if (mobileOpen && onClose) onClose();
+                }}
+                type="button"
+                className="px-3 py-2 rounded-lg transition-all font-body-md text-sm text-left flex items-center justify-between text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface border border-outline-variant/20 hover:border-primary/40 bg-surface-container-low/40 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Users className="w-3.5 h-3.5 text-primary shrink-0" />
+                  <span className="truncate">Safety Circles</span>
+                </span>
+                <span
+                  className={`text-[10px] font-label-mono-sm px-1.5 py-0.5 rounded font-semibold ml-2 ${
+                    circleAlertCount > 0
+                      ? 'bg-error/20 text-error border border-error/40 animate-pulse'
+                      : 'bg-emerald-500/15 text-emerald-300'
+                  }`}
+                >
+                  {circleAlertCount > 0 ? `${circleAlertCount} HELP` : 'LIVE'}
+                </span>
+              </button>
+            )}
+
+            {onOpenSos && (
+              <button
+                onClick={() => {
+                  onOpenSos();
+                  if (mobileOpen && onClose) onClose();
+                }}
+                type="button"
+                className="px-3 py-2 rounded-lg transition-all font-body-md text-sm text-left flex items-center justify-between text-on-surface-variant hover:bg-error/15 hover:text-on-surface border border-error/25 hover:border-error/50 bg-error/5 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <ShieldAlert className="w-3.5 h-3.5 text-error shrink-0" />
+                  <span className="truncate">SOS &amp; Triage</span>
+                </span>
+                <span
+                  className={`text-[10px] font-label-mono-sm px-1.5 py-0.5 rounded font-semibold ml-2 tabular-nums ${
+                    activeSosCount > 0
+                      ? 'bg-error text-white'
+                      : 'bg-error/15 text-error'
+                  }`}
+                >
+                  {activeSosCount > 0 ? activeSosCount : '2-WAY'}
+                </span>
+              </button>
+            )}
+
+            {onOpenReadiness && (
+              <button
+                onClick={() => {
+                  onOpenReadiness();
+                  if (mobileOpen && onClose) onClose();
+                }}
+                type="button"
+                className="px-3 py-2 rounded-lg transition-all font-body-md text-sm text-left flex items-center justify-between text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface border border-outline-variant/20 hover:border-emerald-500/40 bg-surface-container-low/40 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Backpack className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Go-Bag Readiness</span>
+                </span>
+                {readinessScore !== null && (
+                  <span className="text-[10px] font-label-mono-sm px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold ml-2 tabular-nums">
+                    {readinessScore}%
+                  </span>
+                )}
+              </button>
+            )}
+          </nav>
+        </div>
+      )}
 
       {/* Geographic Focus Section */}
       <div className="flex flex-col gap-1">
